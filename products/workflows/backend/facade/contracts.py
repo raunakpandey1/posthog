@@ -1544,3 +1544,10 @@ class AdventLinkPreview:
     image_alt: str
     image_width: int
     image_height: int
+
+
+class InboundDomainError(Exception):
+    def __init__(self, code: str, detail: str) -> None:
+        super().__init__(detail)
+        self.code = code
+        self.detail = detail
