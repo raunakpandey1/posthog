@@ -47,6 +47,7 @@ from products.aeo.backend import (
     dashboard,
     engine_settings,
     gaps,
+    head_to_head,
     jev,
     keyword_suggestions,
     keywords,
@@ -114,6 +115,7 @@ from products.aeo.backend.facade.contracts import (
     PromptSetDomain,
     PromptSetEngineCounts,
     PromptSetEngineTopicCounts,
+    PromptSetHeadToHeadPrompts,
     PromptSetMovers,
     PromptSetOverview,
     PromptSetRankings,
@@ -923,8 +925,8 @@ def get_prompt_set_rankings(
     window = _window(timezone_name, date_from, date_to)
     return stored_result(
         team_id,
-        # Named after the fields of `PromptSetRankings`, as the overview's is.
-        "rankings_v2",
+        # Bumped with each change to the fields of `PromptSetRankings`, so a result stored before a deploy is never read.
+        "rankings_v3",
         _window_key(timezone_name, window, branded, engine, topic, current_prompts),
         lambda: rankings.get_rankings(
             team_id,
@@ -984,6 +986,36 @@ def get_prompt_set_topic_brand_prompts(
         "topic_brand_prompts",
         (*_window_key(timezone_name, window, branded, engine, rankings_topic, current_prompts), topic, domain),
         compute,
+        refresh=refresh,
+    )
+
+
+def get_prompt_set_head_to_head_prompts(
+    team_id: int,
+    *,
+    domain: str,
+    topic: str,
+    timezone_name: str,
+    date_from: str | None = None,
+    date_to: str | None = None,
+    branded: BrandedSegment = BrandedSegment.ALL,
+    engine: str | None = None,
+    refresh: bool = False,
+) -> PromptSetHeadToHeadPrompts:
+    """The prompts behind one topic of a competitor's head-to-head in the rankings: per prompt, the answers
+    whose text names both the project and the brand on `domain`, and how many name the project first.
+    Raises InvalidDateRangeError, and BrandNotFoundError when `domain` is not a competitor in the catalog."""
+    window = _window(timezone_name, date_from, date_to)
+    return stored_result(
+        team_id,
+        "head_to_head_prompts",
+        (*_window_key(timezone_name, window, branded, engine, topic), domain.lower()),
+        lambda: head_to_head.get_head_to_head_prompts(
+            team_id,
+            domain=domain,
+            window=window,
+            scope=CheckScope(segment=branded, engine=engine, topic=topic),
+        ),
         refresh=refresh,
     )
 
