@@ -4,6 +4,7 @@ import { AiVisibilityBanner } from './AiVisibilityBanner'
 import { AI_VISIBILITY_TAB_FILTERS, type AiVisibilityFilterTab } from './aiVisibilityFilters'
 import { ContentAutopilotCitationsModal } from './ContentAutopilotCitationsModal'
 import { ContentAutopilotFilterBar } from './ContentAutopilotFilterBar'
+import { ContentAutopilotHeadToHeadModal } from './ContentAutopilotHeadToHeadModal'
 import { ContentAutopilotKeywords } from './ContentAutopilotKeywords'
 import { contentAutopilotLogic } from './contentAutopilotLogic'
 import { ContentAutopilotPromptAddModal } from './ContentAutopilotPromptAddModal'
@@ -112,6 +113,7 @@ export const ContentAutopilot = (): JSX.Element => {
             <ContentAutopilotPromptSuggestModal />
             <ContentAutopilotCitationsModal />
             <ContentAutopilotTopicBrandModal />
+            <ContentAutopilotHeadToHeadModal />
         </div>
     )
 }
