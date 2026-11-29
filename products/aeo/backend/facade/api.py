@@ -32,7 +32,8 @@ from django.db.models import (
     Value,
 )
 from django.db.models.expressions import RawSQL
-from django.db.models.functions import Coalesce, Collate, Lower, TruncDate
+from django.db.models.functions import Coalesce, Collate, Length, Lower, Substr, TruncDate
+from django.db.models.lookups import GreaterThan
 from django.utils import timezone
 
 from posthog.exceptions_capture import capture_exception
@@ -98,6 +99,7 @@ from products.aeo.backend.facade.contracts import (
     Prompt,
     PromptAuthor,
     PromptCheck,
+    PromptCheckNotFoundError,
     PromptCitation,
     PromptDailyEngineStats,
     PromptEngineCheck,
@@ -350,10 +352,9 @@ def list_prompt_checks(
     engine: str | None = None,
     version: int | None = None,
     since: dt.datetime | None = None,
-    include_answer_text: bool = True,
 ) -> tuple[list[PromptCheck], int]:
-    """One page of a prompt's check history on every engine, newest first, and the total count. With
-    `include_answer_text` off, `answer_text` is None on every check and is not read from the database."""
+    """One page of a prompt's check history on every engine, newest first, and the total count. Each check
+    carries the start of its answer in `answer_snippet`; `answer_text` is None, and `get_prompt_check` reads it."""
     prompt = _get_prompt_row(team_id, prompt_id)
     checks = AEOCitationCheck.objects.for_team(team_id).filter(prompt_id=prompt.id)
     if engine is not None:
@@ -366,9 +367,19 @@ def list_prompt_checks(
             Q(prompt_version=version) | Q(prompt_version__isnull=True) if version == 1 else Q(prompt_version=version)
         )
         checks = checks.filter(in_version)
-    fields = _CHECK_FIELDS if include_answer_text else tuple(f for f in _CHECK_FIELDS if f != "answer_text")
-    page = checks.order_by("-created_at", "-id").values(*fields)[offset : offset + limit]
+    page = _with_answer_snippet(checks).order_by("-created_at", "-id").values(*_LIST_FIELDS)[offset : offset + limit]
     return [_to_prompt_check(row) for row in page], checks.count()
+
+
+def get_prompt_check(team_id: int, prompt_id: str, check_id: str) -> PromptCheck:
+    """One check of a prompt with its whole answer. Raises PromptCheckNotFoundError."""
+    prompt = _get_prompt_row(team_id, prompt_id)
+    checks = _with_answer_snippet(AEOCitationCheck.objects.for_team(team_id).filter(prompt_id=prompt.id))
+    try:
+        row = checks.values(*_LIST_FIELDS, "answer_text").get(id=check_id)
+    except (AEOCitationCheck.DoesNotExist, ValueError, ValidationError) as error:
+        raise PromptCheckNotFoundError(check_id) from error
+    return _to_prompt_check(row)
 
 
 # Hosts and searches live in JSON arrays, so these match one element; a value that is not a list matches nothing.
@@ -416,7 +427,6 @@ def list_prompt_set_citations(
     engine: str | None = None,
     topic: str | None = None,
     branded: BrandedSegment = BrandedSegment.ALL,
-    include_answer_text: bool = False,
 ) -> tuple[list[PromptCitation], int]:
     """One page, newest first, of the answered web-search checks from `date_from` to `date_to` that cited
     `url`, cited a host on `domain` or one of its subdomains, or ran `search`, and the total count. Exactly one
@@ -447,14 +457,14 @@ def list_prompt_set_citations(
             # nosemgrep: python.django.security.audit.raw-query.avoid-raw-sql -- constant SQL, the search is a bound parameter
             RawSQL(_RAN_SEARCH_SQL, [_normalize_search(search)], output_field=BooleanField())
         )
-    fields = _CHECK_FIELDS if include_answer_text else tuple(f for f in _CHECK_FIELDS if f != "answer_text")
     page = (
-        checks.annotate(
+        _with_answer_snippet(checks)
+        .annotate(
             # A failed check has no `names_brand`, which makes the filter NULL, so default it to not mentioned.
             mentioned=Coalesce(ExpressionWrapper(mention_filter(), output_field=BooleanField()), Value(False))
         )
         .order_by("-created_at", "-id")
-        .values(*fields, "prompt_id", "prompt_text", "prompt_topic", "mentioned")[offset : offset + limit]
+        .values(*_LIST_FIELDS, "prompt_id", "prompt_text", "prompt_topic", "mentioned")[offset : offset + limit]
     )
     citations = [
         PromptCitation(
@@ -1510,7 +1520,7 @@ def _text_conflict(*, archived: bool) -> PromptTextConflictError:
     return PromptTextConflictError("Another prompt in the set already has this text.")
 
 
-_CHECK_FIELDS = (
+_LIST_FIELDS = (
     "id",
     "run_id",
     "engine",
@@ -1525,12 +1535,24 @@ _CHECK_FIELDS = (
     "target_best_position",
     "top_cited_domains",
     "search_queries",
-    "answer_text",
+    "answer_snippet",
+    "answer_truncated",
     "prompt_version",
     "brand_sentiment",
     "brand_sentiment_score",
     "brand_sentiment_sentences",
 )
+
+# A list page holds up to 100 checks, and an answer can run to tens of thousands of characters.
+ANSWER_SNIPPET_CHARS = 300
+
+
+def _with_answer_snippet(checks: QuerySet[AEOCitationCheck]) -> QuerySet[AEOCitationCheck]:
+    # Both read a slice of the answer, so a list never loads a long answer whole.
+    return checks.annotate(
+        answer_snippet=Substr("answer_text", 1, ANSWER_SNIPPET_CHARS),
+        answer_truncated=GreaterThan(Length(Substr("answer_text", 1, ANSWER_SNIPPET_CHARS + 1)), ANSWER_SNIPPET_CHARS),
+    )
 
 
 def _strings(value: Any) -> tuple[str, ...]:
@@ -1567,6 +1589,8 @@ def _check_values(row: dict[str, Any]) -> dict[str, Any]:
         "top_cited_domains": _strings(row["top_cited_domains"]),
         "search_queries": _strings(row["search_queries"]),
         "answer_text": row.get("answer_text"),
+        "answer_snippet": row["answer_snippet"],
+        "answer_truncated": bool(row["answer_truncated"]),
         "prompt_version": row["prompt_version"],
         "brand_sentiment": row["brand_sentiment"],
         "brand_sentiment_score": row["brand_sentiment_score"],

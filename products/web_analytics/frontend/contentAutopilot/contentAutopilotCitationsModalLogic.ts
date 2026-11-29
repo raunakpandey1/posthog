@@ -4,7 +4,7 @@ import posthog from 'posthog-js'
 
 import { teamLogic } from 'scenes/teamLogic'
 
-import { aeoPromptsCitations } from 'products/web_analytics/frontend/generated/api'
+import { aeoPromptsCheckRetrieve, aeoPromptsCitations } from 'products/web_analytics/frontend/generated/api'
 import type {
     AEOPromptCitationApi,
     BrandedSegmentEnumApi,
@@ -49,6 +49,8 @@ export interface contentAutopilotCitationsModalLogicValues {
     citations: CitationsPage | null
     citationsFailed: boolean
     citationsLoading: boolean
+    fullAnswers: Record<string, string>
+    fullAnswersLoading: boolean
     hasMoreCitations: boolean
     isOwnPage: boolean
     lookup: CitationsLookup | null
@@ -64,6 +66,9 @@ export interface contentAutopilotCitationsModalLogicActions {
     } // contentAutopilotPromptDetailLogic
     closeCitations: () => {
         value: true
+    }
+    expandCitation: (citation: AEOPromptCitationApi) => {
+        citation: AEOPromptCitationApi
     }
     loadCitations: () => {
         value: true
@@ -85,6 +90,21 @@ export interface contentAutopilotCitationsModalLogicActions {
         payload?: {
             value: true
         }
+    }
+    loadFullAnswer: (citation: AEOPromptCitationApi) => AEOPromptCitationApi
+    loadFullAnswerFailure: (
+        error: string,
+        errorObject?: any
+    ) => {
+        error: string
+        errorObject?: any
+    }
+    loadFullAnswerSuccess: (
+        fullAnswers: Record<string, string>,
+        payload?: AEOPromptCitationApi
+    ) => {
+        fullAnswers: Record<string, string>
+        payload?: AEOPromptCitationApi
     }
     loadMoreCitations: () => {
         value: true
@@ -147,6 +167,7 @@ export const contentAutopilotCitationsModalLogic = kea<contentAutopilotCitations
         loadCitations: true,
         loadMoreCitations: true,
         openCitationPrompt: (promptId: string) => ({ promptId }),
+        expandCitation: (citation: AEOPromptCitationApi) => ({ citation }),
     }),
     reducers({
         lookup: [
@@ -170,6 +191,10 @@ export const contentAutopilotCitationsModalLogic = kea<contentAutopilotCitations
             openCitations: () => null,
             closeCitations: () => null,
         },
+        fullAnswers: {
+            openCitations: () => ({}),
+            closeCitations: () => ({}),
+        },
     }),
     loaders(({ values }) => {
         const fetchPage = async (offset: number): Promise<PaginatedAEOPromptCitationListApi | null> => {
@@ -184,7 +209,6 @@ export const contentAutopilotCitationsModalLogic = kea<contentAutopilotCitations
                 branded: lookup.branded,
                 ...(lookup.engine != null ? { engine: lookup.engine } : {}),
                 ...(lookup.topic != null ? { topic: lookup.topic } : {}),
-                include_answer_text: true,
                 limit: CITATIONS_PAGE_SIZE,
                 offset,
             })
@@ -209,6 +233,21 @@ export const contentAutopilotCitationsModalLogic = kea<contentAutopilotCitations
                     },
                 },
             ],
+            // The whole answer of each expanded row, by check id: a row only carries the start of it.
+            fullAnswers: [
+                {} as Record<string, string>,
+                {
+                    loadFullAnswer: async (citation: AEOPromptCitationApi, breakpoint) => {
+                        const check = await aeoPromptsCheckRetrieve(
+                            String(values.currentTeamIdStrict),
+                            citation.prompt_id,
+                            citation.id
+                        )
+                        breakpoint()
+                        return { ...values.fullAnswers, [citation.id]: check.answer_text ?? '' }
+                    },
+                },
+            ],
         }
     }),
     selectors({
@@ -224,7 +263,12 @@ export const contentAutopilotCitationsModalLogic = kea<contentAutopilotCitations
                     !!citations?.results.some((citation) => citation.target_urls.includes(lookup.value))),
         ],
     }),
-    listeners(({ actions }) => ({
+    listeners(({ actions, values }) => ({
+        expandCitation: ({ citation }) => {
+            if (citation.answer_truncated && !(citation.id in values.fullAnswers)) {
+                actions.loadFullAnswer(citation)
+            }
+        },
         openCitations: ({ lookup, source }) => {
             // pinned: analytics event name, renaming it breaks dashboards
             posthog.capture('web analytics content autopilot citations opened', { kind: lookup.kind, source })
