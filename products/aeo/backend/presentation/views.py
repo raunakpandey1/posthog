@@ -6,7 +6,7 @@ from typing import Any, Literal, TypeVar, cast
 from drf_spectacular.utils import OpenApiResponse
 from rest_framework import serializers, status, viewsets
 from rest_framework.decorators import action
-from rest_framework.exceptions import NotFound, PermissionDenied, ValidationError
+from rest_framework.exceptions import NotFound, PermissionDenied, Throttled, ValidationError
 from rest_framework.permissions import BasePermission, IsAuthenticated
 from rest_framework.request import Request
 from rest_framework.response import Response
@@ -24,6 +24,8 @@ from posthog.permissions import (
     TeamMemberAccessPermission,
 )
 from posthog.rate_limit import (
+    AEOPromptCoverageBurstRateThrottle,
+    AEOPromptCoverageSustainedRateThrottle,
     AEOPromptSuggestionsBurstRateThrottle,
     AEOPromptSuggestionsSustainedRateThrottle,
     AEOSearchDetailBurstRateThrottle,
@@ -1661,6 +1663,12 @@ class AEOPromptViewSet(_AEOFlagGateMixin, viewsets.GenericViewSet):
         tags=["web_analytics"],
     )
     def list(self, request: ValidatedRequest, **kwargs: Any) -> Response:
+        query = request.validated_query_data
+        # Only the coverage reads aggregate the whole window, so a plain page keeps the default throttles.
+        if query["coverage"] or query["brand"] or query["include_brand_coverage"]:
+            for throttle in (AEOPromptCoverageBurstRateThrottle(), AEOPromptCoverageSustainedRateThrottle()):
+                if not throttle.allow_request(request, self):
+                    raise Throttled(wait=throttle.wait())
         paginator = cast(PrecountedLimitOffsetPagination, self.paginator)
         with date_range_errors():
             prompts, count = list_prompts(
