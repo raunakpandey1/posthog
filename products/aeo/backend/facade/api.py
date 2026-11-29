@@ -926,7 +926,7 @@ def get_prompt_set_rankings(
     return stored_result(
         team_id,
         # Bumped with each change to the fields of `PromptSetRankings`, so a result stored before a deploy is never read.
-        "rankings_v3",
+        "rankings_v4",
         _window_key(timezone_name, window, branded, engine, topic, current_prompts),
         lambda: rankings.get_rankings(
             team_id,
