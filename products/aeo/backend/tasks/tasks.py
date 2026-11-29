@@ -40,7 +40,12 @@ from products.aeo.backend.facade.contracts import (
     PromptSuggestionRequest,
     SetupRequest,
 )
-from products.aeo.backend.facts import backfill_facts, has_checks_without_facts
+from products.aeo.backend.facts import (
+    backfill_answer_snippets,
+    backfill_facts,
+    has_checks_without_answer_snippet,
+    has_checks_without_facts,
+)
 from products.aeo.backend.models import AEOCitationCheck, AEOPrompt
 from products.aeo.backend.runner import run_citation_checks
 from products.aeo.backend.temporal.brand_sentiment import start_backlog_sentiment_scoring
@@ -154,6 +159,9 @@ def refresh_aeo_stored_results_for_team_task(team_id: int) -> None:
         team = Team.objects.get(id=team_id)
     except Team.DoesNotExist:
         return
+    # No count reads the snippet, so its backfill runs beside the refresh rather than ahead of it.
+    if has_checks_without_answer_snippet(team.id):
+        backfill_aeo_answer_snippets_task.delay(team.id)
     # Checks recorded before the stored flag or the fact rows existed would read as empty. The
     # reconcile fills both and then starts this task again, so a deploy needs no manual backfill.
     # The oldest check tells for the flag: the reconcile fills every check without one together.
@@ -386,6 +394,31 @@ def recompute_aeo_own_citations_task(self: Task, team_id: int) -> None:
             lock.release()
         except LockError:
             logger.warning("aeo_own_citations_recompute_lock_expired", team_id=team_id)
+
+
+@shared_task(
+    ignore_result=True,
+    autoretry_for=(OperationalError, InterfaceError),
+    retry_backoff=RECOMPUTE_RETRY_SECONDS,
+    max_retries=5,
+    queue=CeleryQueue.LONG_RUNNING.value,
+    soft_time_limit=RECOMPUTE_SOFT_TIME_LIMIT_SECONDS,
+    time_limit=RECOMPUTE_TIME_LIMIT_SECONDS,
+)
+@skip_team_scope_audit  # Team is the tenant; checks are read and written via AEOCitationCheck.objects.for_team
+def backfill_aeo_answer_snippets_task(team_id: int) -> None:
+    """Store the answer snippet of checks recorded before it existed. The refresh asks for it every few
+    minutes until it is done, so a pass that finds another under way leaves the work to it."""
+    lock = get_client().lock(f"aeo_answer_snippets_backfill:{team_id}", timeout=RECOMPUTE_LOCK_SECONDS)
+    if not lock.acquire(blocking=False):
+        return
+    try:
+        logger.info("aeo_answer_snippets_backfilled", team_id=team_id, checks=backfill_answer_snippets(team_id))
+    finally:
+        try:
+            lock.release()
+        except LockError:
+            logger.warning("aeo_answer_snippets_backfill_lock_expired", team_id=team_id)
 
 
 class EnrichAlreadyRunning(Exception):
