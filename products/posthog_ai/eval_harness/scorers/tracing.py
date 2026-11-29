@@ -80,7 +80,7 @@ def create_traced_scorer_clients(posthog_client: Posthog) -> TracedClients:
     original_openai_create = openai_client.chat.completions.create
     responses_create = responses_completion(openai_client)
 
-    async def patched_openai_create(*args, **kwargs):
+    async def patched_openai_create(*args: Any, **kwargs: Any) -> Any:
         for k, v in _build_posthog_kwargs().items():
             kwargs.setdefault(k, v)
         # This client skips the Autoevals router, so it picks the API by model as `LocalLLMClassifier` does.
