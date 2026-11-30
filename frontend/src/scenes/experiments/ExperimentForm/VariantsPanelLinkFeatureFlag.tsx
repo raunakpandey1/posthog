@@ -10,7 +10,7 @@ import { urls } from 'scenes/urls'
 
 import type { FeatureFlagType } from '~/types'
 
-import { getFlagVariants } from '../utils'
+import { getFlagVariants } from 'products/experiments/frontend/utils'
 
 interface VariantsPanelLinkFeatureFlagProps {
     linkedFeatureFlag: FeatureFlagType | null
