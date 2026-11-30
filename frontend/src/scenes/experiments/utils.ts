@@ -48,14 +48,13 @@ import {
 } from '~/types'
 
 import { EXPERIMENT_VARIANT_MULTIPLE } from 'products/experiments/frontend/constants'
+import { EXPOSURE_DEFAULT_EVENT, resolvedExposureEvent } from 'products/experiments/frontend/exposureContract'
 import type {
     ExperimentFeatureFlagFiltersApi,
     ExperimentFeatureFlagInputApi,
     ExperimentToSavedMetricApi,
 } from 'products/experiments/frontend/generated/api.schemas'
 import type { SharedMetric } from 'products/experiments/frontend/scenes/sharedMetricLogic'
-
-import { EXPOSURE_DEFAULT_EVENT, resolvedExposureEvent } from './exposureContract'
 
 const MULTIPLE_VARIANT_WARNING_THRESHOLD = 0.5 // on the 0-100 scale (0.5 = 0.5%)
 

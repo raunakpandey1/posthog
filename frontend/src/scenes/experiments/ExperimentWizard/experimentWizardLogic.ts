@@ -5,6 +5,7 @@ import { eventUsageLogic } from 'lib/utils/eventUsageLogic'
 import type { Experiment, FeatureFlagType } from '~/types'
 
 import { NEW_EXPERIMENT } from 'products/experiments/frontend/constants'
+import { type ExposureSource, getExposureSource } from 'products/experiments/frontend/exposureContract'
 import { selectExistingFeatureFlagModalLogic } from 'products/experiments/frontend/modals/SelectExistingFeatureFlagModal/selectExistingFeatureFlagModalLogic'
 import {
     type MetricDataSources,
@@ -19,7 +20,6 @@ import type { FeatureFlagFilters, MultivariateFlagVariant } from '../../../types
 import { createExperimentLogic } from '../ExperimentForm/createExperimentLogic'
 import type { FeatureFlagKeyValidation } from '../ExperimentForm/variantsPanelLogic'
 import { variantsPanelLogic } from '../ExperimentForm/variantsPanelLogic'
-import { type ExposureSource, getExposureSource } from '../exposureContract'
 import { getExperimentVariants, getFlagVariants } from '../utils'
 
 export type ExperimentWizardStep = 'about' | 'variants' | 'analytics'
